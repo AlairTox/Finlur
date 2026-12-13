@@ -7,7 +7,9 @@ import '../../domain/models/equity_sale.dart';
 import '../portfolio/providers/portfolio_providers.dart';
 
 class AddSalePage extends ConsumerStatefulWidget {
-  const AddSalePage({super.key});
+  const AddSalePage({super.key, this.initialTicker});
+
+  final String? initialTicker;
 
   @override
   ConsumerState<AddSalePage> createState() => _AddSalePageState();
@@ -110,6 +112,26 @@ class _AddSalePageState extends ConsumerState<AddSalePage> {
     }
   }
 
+  void _initializeHoldingSelection(List<EquityHolding> available) {
+    if (_holding != null || available.isEmpty) return;
+
+    if (widget.initialTicker != null &&
+        widget.initialTicker!.trim().isNotEmpty) {
+      final ticker = widget.initialTicker!.trim().toUpperCase();
+      for (final item in available) {
+        if (item.position.instrument.ticker.toUpperCase() == ticker) {
+          _holding = item;
+          break;
+        }
+      }
+    }
+
+    _holding ??= available.first;
+    _salePriceController.text = _holding!.quote.currentPrice.toStringAsFixed(2);
+    _exchangeController.text = _holding!.quote.exchangeRateToMxn
+        .toStringAsFixed(4);
+  }
+
   @override
   Widget build(BuildContext context) {
     final holdingsAsync = ref.watch(equityHoldingsProvider);
@@ -125,15 +147,25 @@ class _AddSalePageState extends ConsumerState<AddSalePage> {
               .where((holding) => holding.position.quantity > 0)
               .toList();
 
-          if (_holding == null && available.isNotEmpty) {
-            _holding = available.first;
-          }
+          _initializeHoldingSelection(available);
 
           if (available.isEmpty) {
             return const Center(
               child: Text('No tienes acciones disponibles para vender'),
             );
           }
+
+          if (_holding == null) {
+            return const Center(
+              child: Text(
+                'No se encontró la posición seleccionada para vender',
+              ),
+            );
+          }
+
+          final isLockedInstrument =
+              widget.initialTicker != null &&
+              widget.initialTicker!.trim().isNotEmpty;
 
           final isUsd = _holding!.position.instrument.currency == Currency.usd;
 
@@ -142,34 +174,45 @@ class _AddSalePageState extends ConsumerState<AddSalePage> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                DropdownButtonFormField<EquityHolding>(
-                  initialValue: _holding,
-                  decoration: const InputDecoration(
-                    labelText: 'Acción',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: available
-                      .map(
-                        (holding) => DropdownMenuItem(
-                          value: holding,
-                          child: Text(
-                            '${holding.position.instrument.ticker} · '
-                            '${holding.position.quantity.toStringAsFixed(4)} acciones',
+                if (!isLockedInstrument)
+                  DropdownButtonFormField<EquityHolding>(
+                    initialValue: _holding,
+                    decoration: const InputDecoration(
+                      labelText: 'Acción',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: available
+                        .map(
+                          (holding) => DropdownMenuItem(
+                            value: holding,
+                            child: Text(
+                              '${holding.position.instrument.ticker} · '
+                              '${holding.position.quantity.toStringAsFixed(4)} acciones',
+                            ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() {
-                      _holding = value;
-                      _salePriceController.text = value.quote.currentPrice
-                          .toStringAsFixed(2);
-                      _exchangeController.text = value.quote.exchangeRateToMxn
-                          .toStringAsFixed(4);
-                    });
-                  },
-                ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() {
+                        _holding = value;
+                        _salePriceController.text = value.quote.currentPrice
+                            .toStringAsFixed(2);
+                        _exchangeController.text = value.quote.exchangeRateToMxn
+                            .toStringAsFixed(4);
+                      });
+                    },
+                  )
+                else
+                  TextFormField(
+                    initialValue:
+                        '${_holding!.position.instrument.ticker} · ${_holding!.position.instrument.name}',
+                    readOnly: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Acción',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _quantityController,

@@ -9,7 +9,18 @@ import '../../domain/market/yahoo_models.dart';
 import '../portfolio/providers/portfolio_providers.dart';
 
 class AddPositionPage extends ConsumerStatefulWidget {
-  const AddPositionPage({super.key});
+  const AddPositionPage({
+    super.key,
+    this.initialTicker,
+    this.initialName,
+    this.initialCurrency,
+    this.lockInstrument = false,
+  });
+
+  final String? initialTicker;
+  final String? initialName;
+  final Currency? initialCurrency;
+  final bool lockInstrument;
 
   @override
   ConsumerState<AddPositionPage> createState() => _AddPositionPageState();
@@ -31,6 +42,21 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
   Currency _currency = Currency.mxn;
   DateTime _purchasedAt = DateTime.now();
   bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialTicker = widget.initialTicker?.trim();
+    if (initialTicker != null && initialTicker.isNotEmpty) {
+      _tickerController.text = initialTicker.toUpperCase();
+      _nameController.text = widget.initialName?.trim() ?? '';
+      _currency = widget.initialCurrency ?? Currency.mxn;
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadInitialInstrumentData(initialTicker.toUpperCase());
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -95,6 +121,9 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
             .toStringAsFixed(6);
         _purchaseExchangeController.text = data.exchangeRateToMxn
             .toStringAsFixed(6);
+        if (_purchasePriceController.text.trim().isEmpty) {
+          _purchasePriceController.text = data.currentPrice.toStringAsFixed(4);
+        }
         _currency = result.currency;
       });
     } catch (error) {
@@ -107,8 +136,42 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
     }
   }
 
+  Future<void> _loadInitialInstrumentData(String ticker) async {
+    setState(() => _isLoadingYahoo = true);
+    try {
+      final data = await ref
+          .read(yahooMarketRepositoryProvider)
+          .getInstrumentData(ticker);
+      if (!mounted) return;
+
+      setState(() {
+        _currentPriceController.text = data.currentPrice.toStringAsFixed(4);
+        _currentExchangeController.text = data.exchangeRateToMxn
+            .toStringAsFixed(6);
+        _purchaseExchangeController.text = data.exchangeRateToMxn
+            .toStringAsFixed(6);
+        if (_purchasePriceController.text.trim().isEmpty) {
+          _purchasePriceController.text = data.currentPrice.toStringAsFixed(4);
+        }
+      });
+    } catch (_) {
+      // If Yahoo fails, keep user-entered values and allow manual purchase price.
+    } finally {
+      if (mounted) setState(() => _isLoadingYahoo = false);
+    }
+  }
+
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_tickerController.text.trim().isEmpty ||
+        _nameController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Primero selecciona un instrumento desde Yahoo'),
+        ),
+      );
+      return;
+    }
 
     setState(() => _isSaving = true);
 
@@ -167,7 +230,8 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isUsd = _currency == Currency.usd;
+    final isInstrumentLocked =
+        widget.lockInstrument && (widget.initialTicker?.isNotEmpty ?? false);
     final searchAsync = ref.watch(yahooSearchProvider(_searchQuery));
 
     return Scaffold(
@@ -177,69 +241,49 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            TextField(
-              controller: _searchController,
-              textInputAction: TextInputAction.search,
-              decoration: const InputDecoration(
-                labelText: 'Buscar instrumento en Yahoo',
-                hintText: 'Apple, AAPL, Coca Cola...',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
+            if (!isInstrumentLocked) ...[
+              TextField(
+                controller: _searchController,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(
+                  labelText: 'Buscar instrumento en Yahoo',
+                  hintText: 'Apple, AAPL, Coca Cola...',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                ),
+                onSubmitted: (value) {
+                  setState(() => _searchQuery = value.trim());
+                },
               ),
-              onSubmitted: (value) {
-                setState(() => _searchQuery = value.trim());
-              },
-            ),
-            const SizedBox(height: 8),
-            if (_isLoadingYahoo) const LinearProgressIndicator(),
-            searchAsync.when(
-              loading: () => const SizedBox.shrink(),
-              error: (error, _) => Text('Error de búsqueda: $error'),
-              data: (results) => Column(
-                children: [
-                  for (final result in results)
-                    ListTile(
-                      leading: const Icon(Icons.public),
-                      title: Text(result.name),
-                      subtitle: Text(
-                        '${result.ticker} · ${result.exchange} · '
-                        '${result.currency.isoCode}',
+              const SizedBox(height: 8),
+              if (_isLoadingYahoo) const LinearProgressIndicator(),
+              searchAsync.when(
+                loading: () => const SizedBox.shrink(),
+                error: (error, _) => Text('Error de búsqueda: $error'),
+                data: (results) => Column(
+                  children: [
+                    for (final result in results)
+                      ListTile(
+                        leading: const Icon(Icons.public),
+                        title: Text(result.name),
+                        subtitle: Text(
+                          '${result.ticker} · ${result.exchange} · '
+                          '${result.currency.isoCode}',
+                        ),
+                        trailing: const Icon(Icons.arrow_forward),
+                        onTap: () => _selectYahooInstrument(result),
                       ),
-                      trailing: const Icon(Icons.arrow_forward),
-                      onTap: () => _selectYahooInstrument(result),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<Currency>(
-              initialValue: _currency,
-              decoration: const InputDecoration(
-                labelText: 'Moneda del instrumento',
-                border: OutlineInputBorder(),
-              ),
-              items: Currency.values
-                  .map(
-                    (currency) => DropdownMenuItem(
-                      value: currency,
-                      child: Text(currency.isoCode),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                if (value == null) return;
-                setState(() {
-                  _currency = value;
-                  if (value == Currency.mxn) {
-                    _purchaseExchangeController.text = '1';
-                    _currentExchangeController.text = '1';
-                  }
-                });
-              },
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
+            ] else if (_isLoadingYahoo) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 16),
+            ],
             TextFormField(
               controller: _tickerController,
+              readOnly: true,
               textCapitalization: TextCapitalization.characters,
               decoration: const InputDecoration(
                 labelText: 'Ticker',
@@ -256,6 +300,7 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _nameController,
+              readOnly: true,
               decoration: const InputDecoration(
                 labelText: 'Nombre',
                 hintText: 'Apple o Coca-Cola FEMSA',
@@ -267,6 +312,16 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
                 }
                 return null;
               },
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: ValueKey(_currency),
+              initialValue: _currency.isoCode,
+              readOnly: true,
+              decoration: const InputDecoration(
+                labelText: 'Moneda del instrumento',
+                border: OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -292,23 +347,10 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
               ),
               validator: _requiredPositiveNumber,
             ),
-            if (isUsd) ...[
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _purchaseExchangeController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Tipo de cambio de compra USD/MXN',
-                  border: OutlineInputBorder(),
-                ),
-                validator: _requiredPositiveNumber,
-              ),
-            ],
             const SizedBox(height: 16),
             TextFormField(
               controller: _currentPriceController,
+              readOnly: true,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -318,20 +360,6 @@ class _AddPositionPageState extends ConsumerState<AddPositionPage> {
               ),
               validator: _requiredPositiveNumber,
             ),
-            if (isUsd) ...[
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _currentExchangeController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Tipo de cambio actual USD/MXN',
-                  border: OutlineInputBorder(),
-                ),
-                validator: _requiredPositiveNumber,
-              ),
-            ],
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: _choosePurchaseDate,

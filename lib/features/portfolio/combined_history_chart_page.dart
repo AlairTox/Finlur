@@ -59,43 +59,81 @@ class CombinedHistoryChartPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 Expanded(
-                  child: LineChart(
-                    LineChartData(
-                      minY: minValue - padding,
-                      maxY: maxValue + padding,
-                      gridData: const FlGridData(show: true),
-                      borderData: FlBorderData(show: false),
-                      titlesData: const FlTitlesData(
-                        rightTitles: AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: LineChart(
+                      LineChartData(
+                        minY: minValue - padding,
+                        maxY: maxValue + padding,
+                        gridData: const FlGridData(show: true),
+                        borderData: FlBorderData(show: false),
+                        titlesData: const FlTitlesData(
+                          leftTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: 56,
+                              minIncluded: false,
+                              maxIncluded: false,
+                            ),
+                          ),
+                          rightTitles: AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          topTitles: AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
                         ),
-                        topTitles: AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
+                        lineTouchData: LineTouchData(
+                          handleBuiltInTouches: true,
+                          touchTooltipData: LineTouchTooltipData(
+                            getTooltipColor: (_) =>
+                                Colors.black.withOpacity(0.85),
+                            getTooltipItems: (touchedSpots) {
+                              return touchedSpots.map((spot) {
+                                final dateIndex = spot.x.round();
+                                final date =
+                                    (dateIndex >= 0 &&
+                                        dateIndex < history.length)
+                                    ? history[dateIndex].date
+                                    : null;
+                                final dateLabel = date == null
+                                    ? ''
+                                    : '${date.day}/${date.month}/${date.year}';
+                                return LineTooltipItem(
+                                  '${spot.y.toStringAsFixed(2)}\n$dateLabel',
+                                  const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                );
+                              }).toList();
+                            },
+                          ),
                         ),
+                        lineBarsData: [
+                          LineChartBarData(
+                            spots: totalSpots,
+                            isCurved: true,
+                            color: Colors.blue,
+                            barWidth: 3,
+                            dotData: const FlDotData(show: false),
+                          ),
+                          LineChartBarData(
+                            spots: equitySpots,
+                            isCurved: true,
+                            color: Colors.green,
+                            barWidth: 2,
+                            dotData: const FlDotData(show: false),
+                          ),
+                          LineChartBarData(
+                            spots: fixedSpots,
+                            isCurved: true,
+                            color: Colors.orange,
+                            barWidth: 2,
+                            dotData: const FlDotData(show: false),
+                          ),
+                        ],
                       ),
-                      lineBarsData: [
-                        LineChartBarData(
-                          spots: totalSpots,
-                          isCurved: true,
-                          color: Colors.blue,
-                          barWidth: 3,
-                          dotData: const FlDotData(show: false),
-                        ),
-                        LineChartBarData(
-                          spots: equitySpots,
-                          isCurved: true,
-                          color: Colors.green,
-                          barWidth: 2,
-                          dotData: const FlDotData(show: false),
-                        ),
-                        LineChartBarData(
-                          spots: fixedSpots,
-                          isCurved: true,
-                          color: Colors.orange,
-                          barWidth: 2,
-                          dotData: const FlDotData(show: false),
-                        ),
-                      ],
                     ),
                   ),
                 ),

@@ -177,6 +177,7 @@ class _AddFixedIncomePageState extends ConsumerState<AddFixedIncomePage> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _amountController = TextEditingController();
+  final _lotsController = TextEditingController(text: '1');
   final _rateController = TextEditingController();
   final _purchaseUdiController = TextEditingController();
   final _currentUdiController = TextEditingController();
@@ -192,6 +193,7 @@ class _AddFixedIncomePageState extends ConsumerState<AddFixedIncomePage> {
   void dispose() {
     _nameController.dispose();
     _amountController.dispose();
+    _lotsController.dispose();
     _rateController.dispose();
     _purchaseUdiController.dispose();
     _currentUdiController.dispose();
@@ -210,6 +212,17 @@ class _AddFixedIncomePageState extends ConsumerState<AddFixedIncomePage> {
     final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
     if (parsed == null || parsed <= 0) {
       return 'Ingresa un número mayor a cero';
+    }
+    return null;
+  }
+
+  String? _positiveInteger(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Este campo es obligatorio';
+    }
+    final parsed = int.tryParse(value.trim());
+    if (parsed == null || parsed <= 0) {
+      return 'Ingresa un entero mayor a cero';
     }
     return null;
   }
@@ -250,39 +263,52 @@ class _AddFixedIncomePageState extends ConsumerState<AddFixedIncomePage> {
     setState(() => _isSaving = true);
 
     try {
-      final position = FixedIncomePosition(
-        id: '${_type.name}_${DateTime.now().microsecondsSinceEpoch}',
-        type: _type,
-        name: _nameController.text.trim().isEmpty
-            ? _type.label
-            : _nameController.text.trim(),
-        purchaseAmount: _parseDouble(_amountController.text),
-        annualRatePercent: _parseDouble(_rateController.text),
-        startDate: _startDate,
-        maturityDate: _maturityDate,
-        frequency: _frequency,
-        currency: FixedIncomeCurrency.mxn,
-        purchaseUdiValue:
-            _type == FixedIncomeType.udibonos &&
-                _purchaseUdiController.text.isNotEmpty
-            ? _parseDouble(_purchaseUdiController.text)
-            : null,
-        currentUdiValue:
-            _type == FixedIncomeType.udibonos &&
-                _currentUdiController.text.isNotEmpty
-            ? _parseDouble(_currentUdiController.text)
-            : null,
-        projectedUdiValue:
-            _type == FixedIncomeType.udibonos &&
-                _projectedUdiController.text.isNotEmpty
-            ? _parseDouble(_projectedUdiController.text)
-            : null,
-      );
+      final purchasesCount = int.parse(_lotsController.text.trim());
+      final now = DateTime.now().microsecondsSinceEpoch;
+      final name = _nameController.text.trim().isEmpty
+          ? _type.label
+          : _nameController.text.trim();
+      final amount = _parseDouble(_amountController.text);
+      final annualRate = _parseDouble(_rateController.text);
+      final purchaseUdi =
+          _type == FixedIncomeType.udibonos &&
+              _purchaseUdiController.text.isNotEmpty
+          ? _parseDouble(_purchaseUdiController.text)
+          : null;
+      final currentUdi =
+          _type == FixedIncomeType.udibonos &&
+              _currentUdiController.text.isNotEmpty
+          ? _parseDouble(_currentUdiController.text)
+          : null;
+      final projectedUdi =
+          _type == FixedIncomeType.udibonos &&
+              _projectedUdiController.text.isNotEmpty
+          ? _parseDouble(_projectedUdiController.text)
+          : null;
 
-      await ref.read(appDatabaseProvider).upsertFixedIncome(position);
+      for (var i = 0; i < purchasesCount; i++) {
+        final position = FixedIncomePosition(
+          id: '${_type.name}_${now}_$i',
+          type: _type,
+          name: name,
+          purchaseAmount: amount,
+          annualRatePercent: annualRate,
+          startDate: _startDate,
+          maturityDate: _maturityDate,
+          frequency: _frequency,
+          currency: FixedIncomeCurrency.mxn,
+          purchaseUdiValue: purchaseUdi,
+          currentUdiValue: currentUdi,
+          projectedUdiValue: projectedUdi,
+        );
+
+        await ref.read(appDatabaseProvider).upsertFixedIncome(position);
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Instrumento agregado')));
+      final purchaseLabel = purchasesCount == 1 ? 'compra' : 'compras';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Se agregaron $purchasesCount $purchaseLabel')),
+      );
       Navigator.of(context).pop();
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -342,10 +368,21 @@ class _AddFixedIncomePageState extends ConsumerState<AddFixedIncomePage> {
                 decimal: true,
               ),
               decoration: const InputDecoration(
-                labelText: 'Monto de compra MXN',
+                labelText: 'Monto por compra MXN',
                 border: OutlineInputBorder(),
               ),
               validator: _positiveNumber,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _lotsController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Número de compras iguales',
+                helperText: 'Registra varias compras del mismo instrumento',
+                border: OutlineInputBorder(),
+              ),
+              validator: _positiveInteger,
             ),
             const SizedBox(height: 16),
             TextFormField(
